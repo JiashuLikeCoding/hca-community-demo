@@ -208,4 +208,7 @@ async function loadFlutterApp() {
   });
 }
 
-void loadFlutterApp();
+void loadFlutterApp().catch((error) => {
+  console.error('HCA workspace failed to start', error);
+  window.hcaShowLoadingProblem?.(true);
+});
