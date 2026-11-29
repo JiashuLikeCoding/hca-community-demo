@@ -217,6 +217,7 @@ const hcaBuildPaths = _flutter.buildConfig.builds
   .filter(Boolean);
 const hcaBuildPath = hcaBuildPaths[0] || 'main.dart.js';
 const hcaFingerprintKey = 'hca.web.build-fingerprint';
+const hcaBuildHashKey = 'hca.web.build-wasm-hash';
 const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
   !new URL(location.href).searchParams.has('hca_original');
 // Replaced with the matching build's SHA-256 by split_web_wasm.py.
@@ -282,6 +283,14 @@ async function hcaReadBuildFingerprint() {
 function hcaStoredFingerprint() {
   try {
     return window.localStorage.getItem(hcaFingerprintKey);
+  } catch (_) {
+    return null;
+  }
+}
+
+function hcaReadStoredBuildHash() {
+  try {
+    return window.localStorage.getItem(hcaBuildHashKey);
   } catch (_) {
     return null;
   }
@@ -430,8 +439,20 @@ async function loadFlutterApp() {
   hcaMarkStartup('service-worker-checked');
   // Start the app immediately. A network HEAD request can take several
   // seconds on Pages and must not block the first workspace frame.
-  hcaLoadedFingerprint = hcaColdTest ? String(Date.now()) :
+  const currentBuildHash = /^[0-9a-f]{64}$/.test(hcaWasmHash) ? hcaWasmHash : null;
+  const buildChangedSinceLastPage = currentBuildHash &&
+    hcaReadStoredBuildHash() !== currentBuildHash;
+  hcaLoadedFingerprint = buildChangedSinceLastPage ? 'unverified' :
     (hcaStoredFingerprint() || 'unverified');
+  if (buildChangedSinceLastPage) {
+    try {
+      window.localStorage.setItem(hcaBuildHashKey, currentBuildHash);
+    } catch (_) {
+      // Browser storage is optional for loading the app.
+    }
+  }
+  const hcaAssetVersion = hcaColdTest ? String(Date.now()) :
+    (buildChangedSinceLastPage ? currentBuildHash : hcaLoadedFingerprint);
 
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
@@ -439,7 +460,7 @@ async function loadFlutterApp() {
     for (const key of ['mainJsPath', 'mainWasmPath', 'jsSupportRuntimePath']) {
       if (!build[key]) continue;
       const url = new URL(build[key], document.baseURI);
-      url.searchParams.set('v', hcaLoadedFingerprint);
+      url.searchParams.set('v', hcaAssetVersion);
       build[key] = url.href;
     }
   }
