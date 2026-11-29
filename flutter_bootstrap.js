@@ -41,6 +41,7 @@ const hcaBuildPaths = _flutter.buildConfig.builds
   .map((build) => build.mainJsPath)
   .filter(Boolean);
 const hcaBuildPath = hcaBuildPaths[0] || 'main.dart.js';
+const hcaFingerprintKey = 'hca.web.build-fingerprint';
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
 let hcaUpdateVisible = false;
@@ -87,6 +88,22 @@ async function hcaReadBuildFingerprint() {
     return etag || (modified ? `${modified}:${length || ''}` : null);
   } catch (_) {
     return null;
+  }
+}
+
+function hcaStoredFingerprint() {
+  try {
+    return window.localStorage.getItem(hcaFingerprintKey);
+  } catch (_) {
+    return null;
+  }
+}
+
+function hcaSaveFingerprint(fingerprint) {
+  try {
+    window.localStorage.setItem(hcaFingerprintKey, fingerprint);
+  } catch (_) {
+    // The app still loads when browser storage is unavailable.
   }
 }
 
@@ -140,8 +157,13 @@ function hcaWatchForUpdates() {
 
 async function loadFlutterApp() {
   if (await hcaRemoveLegacyServiceWorker()) return;
-  hcaLoadedFingerprint = await hcaReadBuildFingerprint();
-  const release = hcaLoadedFingerprint || Date.now().toString();
+  const previousFingerprint = hcaStoredFingerprint();
+  const latestFingerprint = await hcaReadBuildFingerprint();
+  // A failed version check must not create a new script URL on every visit.
+  // Reuse the last verified build so the browser can use its cached bundle.
+  hcaLoadedFingerprint = latestFingerprint || previousFingerprint || 'unverified';
+  if (latestFingerprint) hcaSaveFingerprint(latestFingerprint);
+  const release = hcaLoadedFingerprint;
 
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
@@ -158,10 +180,12 @@ async function loadFlutterApp() {
       canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).toString(),
     },
     onEntrypointLoaded: async (engineInitializer) => {
-      // Refresh Flutter's icon subset before the engine registers the font.
-      await fetch(new URL('assets/fonts/MaterialIcons-Regular.otf', document.baseURI), {
-        cache: 'reload',
-      });
+      // Refresh the icon subset only when the compiled app actually changes.
+      if (latestFingerprint && latestFingerprint !== previousFingerprint) {
+        await fetch(new URL('assets/fonts/MaterialIcons-Regular.otf', document.baseURI), {
+          cache: 'reload',
+        });
+      }
       const appRunner = await engineInitializer.initializeEngine();
       await appRunner.runApp();
     },
