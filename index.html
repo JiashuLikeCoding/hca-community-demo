@@ -223,6 +223,12 @@ const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
 const hcaWasmHash = 'e6853bc4be6609c5b7f8e53ec375e486860e49cd66e3fb85e31a365b3067e603';
 const hcaRendererHash = 'eab8f0df5027670550425a66f06bf537d99032a50b2a2fb176e3f82ef50cce3c';
 const hcaFastAssetBase = 'https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/';
+const hcaStartupStart = Date.now();
+function hcaMarkStartup(stage) {
+  document.body.dataset.hcaStage = stage;
+  document.body.dataset.hcaStageElapsed = String(Date.now() - hcaStartupStart);
+  console.info('HCA startup', stage, document.body.dataset.hcaStageElapsed + 'ms');
+}
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
 let hcaUpdateVisible = false;
@@ -395,6 +401,7 @@ function hcaInstallFastRenderer(officialCanvasKit) {
       const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
         .map((byte) => byte.toString(16).padStart(2, '0')).join('');
       if (digest !== hcaRendererHash) throw new Error('Renderer checksum mismatch');
+      hcaMarkStartup('renderer-binary-ready');
       return wasm;
     });
   window.fetch = (input, init) => {
@@ -411,7 +418,9 @@ function hcaInstallFastRenderer(officialCanvasKit) {
 }
 
 async function loadFlutterApp() {
+  hcaMarkStartup('start');
   if (await hcaRemoveLegacyServiceWorker()) return;
+  hcaMarkStartup('service-worker-checked');
   // Start the app immediately. A network HEAD request can take several
   // seconds on Pages and must not block the first workspace frame.
   hcaLoadedFingerprint = hcaStoredFingerprint() || 'unverified';
@@ -433,7 +442,9 @@ async function loadFlutterApp() {
   // Pages remains the site origin. Supabase serves only this public,
   // content-addressed application binary over its faster asset route.
   await hcaPrepareFastWasm(wasmBuild);
+  hcaMarkStartup('app-binary-ready');
 
+  hcaMarkStartup('loader-start');
   await _flutter.loader.load({
     config: {
       canvasKitBaseUrl: hcaUseFastAssets
@@ -441,9 +452,12 @@ async function loadFlutterApp() {
         : new URL('canvaskit/', document.baseURI).toString(),
     },
     onEntrypointLoaded: async (engineInitializer) => {
+      hcaMarkStartup('entrypoint-ready');
       const appRunner = await engineInitializer.initializeEngine();
+      hcaMarkStartup('engine-ready');
       // Wait for visible content before doing any network revalidation.
       window.addEventListener('flutter-first-frame', () => {
+        hcaMarkStartup('first-frame');
         hcaWatchForUpdates();
         void hcaCheckForUpdate();
       }, {once: true});
