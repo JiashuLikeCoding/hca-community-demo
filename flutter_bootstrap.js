@@ -34,7 +34,7 @@ addEventListener("message", eventListener);
 if (!window._flutter) {
   window._flutter = {};
 }
-_flutter.buildConfig = {"engineRevision":"035316565ad77281a75305515e4682e6c4c6f7ca","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
+_flutter.buildConfig = {"engineRevision":"035316565ad77281a75305515e4682e6c4c6f7ca","builds":[{"compileTarget":"dart2wasm","renderer":"skwasm","mainWasmPath":"main.dart.wasm","jsSupportRuntimePath":"main.dart.mjs"},{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"}],"useLocalCanvasKit":true};
 
 
 const hcaBuildPaths = _flutter.buildConfig.builds
@@ -184,10 +184,11 @@ async function loadFlutterApp() {
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
   for (const build of _flutter.buildConfig.builds) {
-    if (build.mainJsPath) {
-      const url = new URL(build.mainJsPath, document.baseURI);
+    for (const key of ['mainJsPath', 'mainWasmPath', 'jsSupportRuntimePath']) {
+      if (!build[key]) continue;
+      const url = new URL(build[key], document.baseURI);
       url.searchParams.set('v', hcaLoadedFingerprint);
-      build.mainJsPath = url.href;
+      build[key] = url.href;
     }
   }
 
