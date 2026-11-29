@@ -46,6 +46,7 @@ const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
   !new URL(location.href).searchParams.has('hca_original');
 // Replaced with the matching build's SHA-256 by split_web_wasm.py.
 const hcaWasmHash = 'e6853bc4be6609c5b7f8e53ec375e486860e49cd66e3fb85e31a365b3067e603';
+const hcaRendererHash = 'eab8f0df5027670550425a66f06bf537d99032a50b2a2fb176e3f82ef50cce3c';
 const hcaFastAssetBase = 'https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/';
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
@@ -204,6 +205,36 @@ async function hcaPrepareFastWasm(wasmBuild) {
   }
 }
 
+function hcaInstallFastRenderer(officialCanvasKit) {
+  if (!hcaUseFastAssets || !/^[0-9a-f]{64}$/.test(hcaRendererHash) ||
+      typeof DecompressionStream !== 'function' || !crypto?.subtle) return;
+  const rendererUrl = new URL('skwasm.wasm', officialCanvasKit).href;
+  const nativeFetch = window.fetch.bind(window);
+  const compressedUrl = hcaFastAssetBase +
+    `skwasm.${hcaRendererHash.slice(0, 12)}.wasm.gz`;
+  const rendererBytes = nativeFetch(compressedUrl, {signal: AbortSignal.timeout(30000)})
+    .then(async (response) => {
+      if (!response.ok || !response.body) throw new Error('Compressed renderer unavailable');
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      const wasm = await new Response(stream).arrayBuffer();
+      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
+        .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (digest !== hcaRendererHash) throw new Error('Renderer checksum mismatch');
+      return wasm;
+    });
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input?.url;
+    if (url !== rendererUrl) return nativeFetch(input, init);
+    return rendererBytes.then(
+      (wasm) => new Response(wasm, {headers: {'Content-Type': 'application/wasm'}}),
+      (error) => {
+        console.warn('HCA compressed renderer unavailable; using official renderer', error);
+        return nativeFetch(input, init);
+      },
+    );
+  };
+}
+
 async function loadFlutterApp() {
   if (await hcaRemoveLegacyServiceWorker()) return;
   // Start the app immediately. A network HEAD request can take several
@@ -222,6 +253,7 @@ async function loadFlutterApp() {
   }
 
   const officialCanvasKit = `https://www.gstatic.com/flutter-canvaskit/${_flutter.buildConfig.engineRevision}/`;
+  hcaInstallFastRenderer(officialCanvasKit);
   const wasmBuild = _flutter.buildConfig.builds.find((build) => build.mainWasmPath);
   // Pages remains the site origin. Supabase serves only this public,
   // content-addressed application binary over its faster asset route.
