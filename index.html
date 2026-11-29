@@ -217,8 +217,11 @@ const hcaBuildPaths = _flutter.buildConfig.builds
   .filter(Boolean);
 const hcaBuildPath = hcaBuildPaths[0] || 'main.dart.js';
 const hcaFingerprintKey = 'hca.web.build-fingerprint';
-const hcaUseParallelAssets = location.hostname === 'jiashulikecoding.github.io' &&
+const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
   !new URL(location.href).searchParams.has('hca_original');
+// Replaced with the matching build's SHA-256 by split_web_wasm.py.
+const hcaWasmHash = 'e6853bc4be6609c5b7f8e53ec375e486860e49cd66e3fb85e31a365b3067e603';
+const hcaFastAssetBase = 'https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/';
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
 let hcaUpdateVisible = false;
@@ -352,52 +355,27 @@ function hcaWatchForUpdates() {
   window.addEventListener('pageshow', () => void hcaCheckForUpdate());
 }
 
-async function hcaPrepareParallelWasm() {
-  if (!hcaUseParallelAssets || typeof DecompressionStream !== 'function' ||
-      !crypto?.subtle) return;
-  const wasmBuild = _flutter.buildConfig.builds.find((build) => build.mainWasmPath);
-  if (!wasmBuild) return;
+async function hcaPrepareFastWasm(wasmBuild) {
+  if (!hcaUseFastAssets || !wasmBuild || !/^[0-9a-f]{64}$/.test(hcaWasmHash)) return;
+  const name = `main.dart.${hcaWasmHash.slice(0, 12)}.wasm`;
+  const rawUrl = hcaFastAssetBase + name;
+  if (typeof DecompressionStream !== 'function' || !crypto?.subtle) {
+    wasmBuild.mainWasmPath = rawUrl;
+    return;
+  }
   try {
-    const manifestResponse = await fetch(new URL('wasm_chunks.json', document.baseURI), {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!manifestResponse.ok) return;
-    const manifest = await manifestResponse.json();
-    if (!Array.isArray(manifest.chunks) || manifest.chunks.length !== 8 ||
-        !Number.isSafeInteger(manifest.size) || manifest.size < 1 ||
-        !/^[0-9a-f]{64}$/.test(manifest.sha256) ||
-        !manifest.chunks.every((name) => /^main\.dart\.[0-9a-f]{12}\.[0-9]{2}\.wasm\.gz$/.test(name))) return;
-
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 60000);
-    let parts;
-    try {
-      parts = await Promise.all(manifest.chunks.map(async (name) => {
-        const response = await fetch(new URL(name, document.baseURI), {
-          signal: controller.signal,
-        });
-        if (!response.ok || !response.body) throw new Error(`Wasm chunk ${name} was unavailable`);
-        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-        return new Uint8Array(await new Response(stream).arrayBuffer());
-      }));
-    } finally {
-      window.clearTimeout(timeout);
-    }
-    if (parts.reduce((sum, part) => sum + part.length, 0) !== manifest.size) return;
-    const wasm = new Uint8Array(manifest.size);
-    let offset = 0;
-    for (const part of parts) {
-      wasm.set(part, offset);
-      offset += part.length;
-    }
-    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
+    const response = await fetch(rawUrl + '.gz', {signal: AbortSignal.timeout(30000)});
+    if (!response.ok || !response.body) throw new Error('Compressed Wasm unavailable');
+    const decompressed = response.body.pipeThrough(new DecompressionStream('gzip'));
+    const wasm = await new Response(decompressed).arrayBuffer();
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
       .map((byte) => byte.toString(16).padStart(2, '0')).join('');
-    if (hash !== manifest.sha256) return;
+    if (digest !== hcaWasmHash) throw new Error('Compressed Wasm checksum mismatch');
     wasmBuild.mainWasmPath = URL.createObjectURL(
       new Blob([wasm], {type: 'application/wasm'}));
   } catch (error) {
-    console.warn('HCA parallel Wasm download failed; using the original file', error);
+    console.warn('HCA compressed Wasm unavailable; using uncompressed asset', error);
+    wasmBuild.mainWasmPath = rawUrl;
   }
 }
 
@@ -419,17 +397,14 @@ async function loadFlutterApp() {
   }
 
   const officialCanvasKit = `https://www.gstatic.com/flutter-canvaskit/${_flutter.buildConfig.engineRevision}/`;
-  if (hcaUseParallelAssets) {
-    // The renderer can download while the app's Wasm chunks download.
-    void fetch(new URL('skwasm.wasm', officialCanvasKit))
-      .then((response) => response.ok ? response.arrayBuffer() : null)
-      .catch(() => null);
-  }
-  await hcaPrepareParallelWasm();
+  const wasmBuild = _flutter.buildConfig.builds.find((build) => build.mainWasmPath);
+  // Pages remains the site origin. Supabase serves only this public,
+  // content-addressed application binary over its faster asset route.
+  await hcaPrepareFastWasm(wasmBuild);
 
   await _flutter.loader.load({
     config: {
-      canvasKitBaseUrl: hcaUseParallelAssets
+      canvasKitBaseUrl: hcaUseFastAssets
         ? officialCanvasKit
         : new URL('canvaskit/', document.baseURI).toString(),
     },
