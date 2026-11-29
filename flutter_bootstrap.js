@@ -46,6 +46,7 @@ const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
   !new URL(location.href).searchParams.has('hca_original');
 // Replaced with the matching build's SHA-256 by split_web_wasm.py.
 const hcaWasmHash = 'e6853bc4be6609c5b7f8e53ec375e486860e49cd66e3fb85e31a365b3067e603';
+const hcaFastAssetBase = 'https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/';
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
 let hcaUpdateVisible = false;
@@ -179,6 +180,30 @@ function hcaWatchForUpdates() {
   window.addEventListener('pageshow', () => void hcaCheckForUpdate());
 }
 
+async function hcaPrepareFastWasm(wasmBuild) {
+  if (!hcaUseFastAssets || !wasmBuild || !/^[0-9a-f]{64}$/.test(hcaWasmHash)) return;
+  const name = `main.dart.${hcaWasmHash.slice(0, 12)}.wasm`;
+  const rawUrl = hcaFastAssetBase + name;
+  if (typeof DecompressionStream !== 'function' || !crypto?.subtle) {
+    wasmBuild.mainWasmPath = rawUrl;
+    return;
+  }
+  try {
+    const response = await fetch(rawUrl + '.gz', {signal: AbortSignal.timeout(30000)});
+    if (!response.ok || !response.body) throw new Error('Compressed Wasm unavailable');
+    const decompressed = response.body.pipeThrough(new DecompressionStream('gzip'));
+    const wasm = await new Response(decompressed).arrayBuffer();
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
+      .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (digest !== hcaWasmHash) throw new Error('Compressed Wasm checksum mismatch');
+    wasmBuild.mainWasmPath = URL.createObjectURL(
+      new Blob([wasm], {type: 'application/wasm'}));
+  } catch (error) {
+    console.warn('HCA compressed Wasm unavailable; using uncompressed asset', error);
+    wasmBuild.mainWasmPath = rawUrl;
+  }
+}
+
 async function loadFlutterApp() {
   if (await hcaRemoveLegacyServiceWorker()) return;
   // Start the app immediately. A network HEAD request can take several
@@ -198,12 +223,9 @@ async function loadFlutterApp() {
 
   const officialCanvasKit = `https://www.gstatic.com/flutter-canvaskit/${_flutter.buildConfig.engineRevision}/`;
   const wasmBuild = _flutter.buildConfig.builds.find((build) => build.mainWasmPath);
-  if (hcaUseFastAssets && wasmBuild && /^[0-9a-f]{64}$/.test(hcaWasmHash)) {
-    // Pages remains the site origin. Supabase serves only this public,
-    // content-addressed application binary over its faster asset route.
-    wasmBuild.mainWasmPath =
-      `https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/main.dart.${hcaWasmHash.slice(0, 12)}.wasm`;
-  }
+  // Pages remains the site origin. Supabase serves only this public,
+  // content-addressed application binary over its faster asset route.
+  await hcaPrepareFastWasm(wasmBuild);
 
   await _flutter.loader.load({
     config: {
