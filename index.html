@@ -61,6 +61,12 @@
     .hca-preview-row { height: 53px; border-top: 1px solid #ececf0; display: flex; align-items: center; }
     .hca-preview-row .hca-preview-line { margin: 0; }
     .hca-preview-status { position: absolute; right: 28px; bottom: 20px; border-radius: 20px; background: #ffffffed; border: 1px solid #e3e3e8; color: #737580; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 15px #1b1b2c0c; }
+    .hca-loading-help { box-sizing: border-box; max-width: 580px; margin: min(16vh, 130px) auto 0; padding: 32px; border: 1px solid #e1e2e8; border-radius: 22px; background: #fff; box-shadow: 0 8px 30px #1b1b2c0d; }
+    .hca-loading-help h1 { margin: 0 0 12px; font-size: 25px; }
+    .hca-loading-help p { color: #656975; line-height: 1.7; margin: 0 0 22px; }
+    .hca-loading-help-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .hca-loading-help a, .hca-loading-help button { border: 1px solid #dcdde4; border-radius: 10px; padding: 10px 16px; background: #fff; color: #252432; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .hca-loading-help .primary { border-color: #252432; background: #252432; color: #fff; }
     @keyframes hca-preview-pulse { to { opacity: .45; } }
     @media (max-width: 760px) { .hca-preview-header { padding: 0 16px; } .hca-preview-search, .hca-preview-right { display: none; } .hca-preview-nav { padding: 0 14px; gap: 16px; font-size: 12px; } .hca-preview-main { padding: 0 14px; margin-top: 14px; } .hca-preview-top, .hca-preview-grid { grid-template-columns: 1fr; } .hca-preview-hero { min-height: 160px; } .hca-preview-today { display: none; } .hca-preview-status { right: 14px; bottom: 14px; } }
   </style>
@@ -104,7 +110,55 @@
       document.getElementById('loading-message').textContent = 'Opening workspace…';
       document.getElementById('preview-heading').textContent = 'Community workspace';
     }
+    let loadingHelpTimer;
+    window.hcaShowLoadingProblem = function (failed) {
+      const loading = document.getElementById('loading');
+      if (!loading) return;
+      const english = document.documentElement.lang.startsWith('en');
+      const sourceFile = window.location.protocol === 'file:';
+      const heading = sourceFile
+        ? (english ? 'Open the running website' : '请打开运行中的网站')
+        : (failed ? (english ? 'Unable to load the workspace' : '工作台加载失败')
+          : (english ? 'The workspace is taking longer than expected' : '工作台加载时间较长'));
+      const description = sourceFile
+        ? (english ? 'This is a Flutter source template. Open the local preview or the published website.' : '这是 Flutter 的网页源文件，需要经过构建并由网页服务器运行。')
+        : (english ? 'The application files may have been interrupted while downloading. Check your connection and try again.' : '应用文件下载可能中断。请检查网络连接后重试。');
+      const panel = document.createElement('main');
+      panel.className = 'hca-loading-help';
+      const title = document.createElement('h1');
+      title.textContent = heading;
+      const detail = document.createElement('p');
+      detail.textContent = description;
+      const actions = document.createElement('div');
+      actions.className = 'hca-loading-help-actions';
+      if (sourceFile) {
+        const local = document.createElement('a');
+        local.className = 'primary';
+        local.href = 'http://localhost:18765/';
+        local.textContent = english ? 'Local preview' : '打开本地预览';
+        const published = document.createElement('a');
+        published.href = 'https://jiashulikecoding.github.io/hca-community-demo/';
+        published.textContent = english ? 'Published website' : '打开线上网站';
+        actions.append(local, published);
+      } else {
+        const retry = document.createElement('button');
+        retry.className = 'primary';
+        retry.type = 'button';
+        retry.textContent = english ? 'Try again' : '重新加载';
+        retry.addEventListener('click', () => window.location.reload());
+        actions.append(retry);
+      }
+      panel.append(title, detail, actions);
+      loading.replaceChildren(panel);
+      loading.setAttribute('aria-label', heading);
+    };
+    if (window.location.protocol === 'file:') {
+      window.hcaShowLoadingProblem(true);
+    } else {
+      loadingHelpTimer = window.setTimeout(() => window.hcaShowLoadingProblem(false), 30000);
+    }
     window.addEventListener('flutter-first-frame', function () {
+      window.clearTimeout(loadingHelpTimer);
       document.getElementById('loading')?.remove();
     });
   </script>
@@ -320,7 +374,10 @@ async function loadFlutterApp() {
   });
 }
 
-void loadFlutterApp();
+void loadFlutterApp().catch((error) => {
+  console.error('HCA workspace failed to start', error);
+  window.hcaShowLoadingProblem?.(true);
+});
 </script>
 </body>
 </html>
