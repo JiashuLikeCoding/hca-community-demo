@@ -223,6 +223,7 @@ const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
 const hcaWasmHash = 'e6853bc4be6609c5b7f8e53ec375e486860e49cd66e3fb85e31a365b3067e603';
 const hcaRendererHash = 'eab8f0df5027670550425a66f06bf537d99032a50b2a2fb176e3f82ef50cce3c';
 const hcaFastAssetBase = 'https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/';
+const hcaColdTest = new URL(location.href).searchParams.has('hca_cold');
 const hcaStartupStart = Date.now();
 function hcaMarkStartup(stage) {
   document.body.dataset.hcaStage = stage;
@@ -371,7 +372,10 @@ async function hcaPrepareFastWasm(wasmBuild) {
     return;
   }
   try {
-    const response = await fetch(rawUrl + '.gz', {signal: AbortSignal.timeout(30000)});
+    const response = await fetch(rawUrl + '.gz', {
+      cache: hcaColdTest ? 'reload' : 'default',
+      signal: AbortSignal.timeout(30000),
+    });
     if (!response.ok || !response.body) throw new Error('Compressed Wasm unavailable');
     const decompressed = response.body.pipeThrough(new DecompressionStream('gzip'));
     const wasm = await new Response(decompressed).arrayBuffer();
@@ -393,7 +397,10 @@ function hcaInstallFastRenderer(officialCanvasKit) {
   const nativeFetch = window.fetch.bind(window);
   const compressedUrl = hcaFastAssetBase +
     `skwasm.${hcaRendererHash.slice(0, 12)}.wasm.gz`;
-  const rendererBytes = nativeFetch(compressedUrl, {signal: AbortSignal.timeout(30000)})
+  const rendererBytes = nativeFetch(compressedUrl, {
+    cache: hcaColdTest ? 'reload' : 'default',
+    signal: AbortSignal.timeout(30000),
+  })
     .then(async (response) => {
       if (!response.ok || !response.body) throw new Error('Compressed renderer unavailable');
       const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
@@ -423,7 +430,8 @@ async function loadFlutterApp() {
   hcaMarkStartup('service-worker-checked');
   // Start the app immediately. A network HEAD request can take several
   // seconds on Pages and must not block the first workspace frame.
-  hcaLoadedFingerprint = hcaStoredFingerprint() || 'unverified';
+  hcaLoadedFingerprint = hcaColdTest ? String(Date.now()) :
+    (hcaStoredFingerprint() || 'unverified');
 
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
