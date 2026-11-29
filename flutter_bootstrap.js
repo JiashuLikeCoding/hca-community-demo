@@ -42,12 +42,20 @@ const hcaBuildPaths = _flutter.buildConfig.builds
   .filter(Boolean);
 const hcaBuildPath = hcaBuildPaths[0] || 'main.dart.js';
 const hcaFingerprintKey = 'hca.web.build-fingerprint';
+const hcaBuildHashKey = 'hca.web.build-wasm-hash';
 const hcaUseFastAssets = location.hostname === 'jiashulikecoding.github.io' &&
   !new URL(location.href).searchParams.has('hca_original');
 // Replaced with the matching build's SHA-256 by split_web_wasm.py.
 const hcaWasmHash = 'e6853bc4be6609c5b7f8e53ec375e486860e49cd66e3fb85e31a365b3067e603';
 const hcaRendererHash = 'eab8f0df5027670550425a66f06bf537d99032a50b2a2fb176e3f82ef50cce3c';
 const hcaFastAssetBase = 'https://cikqytooeaulbdltiyci.supabase.co/storage/v1/object/public/hca-web-assets/';
+const hcaColdTest = new URL(location.href).searchParams.has('hca_cold');
+const hcaStartupStart = Date.now();
+function hcaMarkStartup(stage) {
+  document.body.dataset.hcaStage = stage;
+  document.body.dataset.hcaStageElapsed = String(Date.now() - hcaStartupStart);
+  console.info('HCA startup', stage, document.body.dataset.hcaStageElapsed + 'ms');
+}
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
 let hcaUpdateVisible = false;
@@ -100,6 +108,14 @@ async function hcaReadBuildFingerprint() {
 function hcaStoredFingerprint() {
   try {
     return window.localStorage.getItem(hcaFingerprintKey);
+  } catch (_) {
+    return null;
+  }
+}
+
+function hcaReadStoredBuildHash() {
+  try {
+    return window.localStorage.getItem(hcaBuildHashKey);
   } catch (_) {
     return null;
   }
@@ -190,7 +206,10 @@ async function hcaPrepareFastWasm(wasmBuild) {
     return;
   }
   try {
-    const response = await fetch(rawUrl + '.gz', {signal: AbortSignal.timeout(30000)});
+    const response = await fetch(rawUrl + '.gz', {
+      cache: hcaColdTest ? 'reload' : 'default',
+      signal: AbortSignal.timeout(30000),
+    });
     if (!response.ok || !response.body) throw new Error('Compressed Wasm unavailable');
     const decompressed = response.body.pipeThrough(new DecompressionStream('gzip'));
     const wasm = await new Response(decompressed).arrayBuffer();
@@ -212,7 +231,10 @@ function hcaInstallFastRenderer(officialCanvasKit) {
   const nativeFetch = window.fetch.bind(window);
   const compressedUrl = hcaFastAssetBase +
     `skwasm.${hcaRendererHash.slice(0, 12)}.wasm.gz`;
-  const rendererBytes = nativeFetch(compressedUrl, {signal: AbortSignal.timeout(30000)})
+  const rendererBytes = nativeFetch(compressedUrl, {
+    cache: hcaColdTest ? 'reload' : 'default',
+    signal: AbortSignal.timeout(30000),
+  })
     .then(async (response) => {
       if (!response.ok || !response.body) throw new Error('Compressed renderer unavailable');
       const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
@@ -220,6 +242,7 @@ function hcaInstallFastRenderer(officialCanvasKit) {
       const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
         .map((byte) => byte.toString(16).padStart(2, '0')).join('');
       if (digest !== hcaRendererHash) throw new Error('Renderer checksum mismatch');
+      hcaMarkStartup('renderer-binary-ready');
       return wasm;
     });
   window.fetch = (input, init) => {
@@ -236,10 +259,25 @@ function hcaInstallFastRenderer(officialCanvasKit) {
 }
 
 async function loadFlutterApp() {
+  hcaMarkStartup('start');
   if (await hcaRemoveLegacyServiceWorker()) return;
+  hcaMarkStartup('service-worker-checked');
   // Start the app immediately. A network HEAD request can take several
   // seconds on Pages and must not block the first workspace frame.
-  hcaLoadedFingerprint = hcaStoredFingerprint() || 'unverified';
+  const currentBuildHash = /^[0-9a-f]{64}$/.test(hcaWasmHash) ? hcaWasmHash : null;
+  const buildChangedSinceLastPage = currentBuildHash &&
+    hcaReadStoredBuildHash() !== currentBuildHash;
+  hcaLoadedFingerprint = buildChangedSinceLastPage ? 'unverified' :
+    (hcaStoredFingerprint() || 'unverified');
+  if (buildChangedSinceLastPage) {
+    try {
+      window.localStorage.setItem(hcaBuildHashKey, currentBuildHash);
+    } catch (_) {
+      // Browser storage is optional for loading the app.
+    }
+  }
+  const hcaAssetVersion = hcaColdTest ? String(Date.now()) :
+    (buildChangedSinceLastPage ? currentBuildHash : hcaLoadedFingerprint);
 
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
@@ -247,7 +285,7 @@ async function loadFlutterApp() {
     for (const key of ['mainJsPath', 'mainWasmPath', 'jsSupportRuntimePath']) {
       if (!build[key]) continue;
       const url = new URL(build[key], document.baseURI);
-      url.searchParams.set('v', hcaLoadedFingerprint);
+      url.searchParams.set('v', hcaAssetVersion);
       build[key] = url.href;
     }
   }
@@ -258,7 +296,9 @@ async function loadFlutterApp() {
   // Pages remains the site origin. Supabase serves only this public,
   // content-addressed application binary over its faster asset route.
   await hcaPrepareFastWasm(wasmBuild);
+  hcaMarkStartup('app-binary-ready');
 
+  hcaMarkStartup('loader-start');
   await _flutter.loader.load({
     config: {
       canvasKitBaseUrl: hcaUseFastAssets
@@ -266,9 +306,12 @@ async function loadFlutterApp() {
         : new URL('canvaskit/', document.baseURI).toString(),
     },
     onEntrypointLoaded: async (engineInitializer) => {
+      hcaMarkStartup('entrypoint-ready');
       const appRunner = await engineInitializer.initializeEngine();
+      hcaMarkStartup('engine-ready');
       // Wait for visible content before doing any network revalidation.
       window.addEventListener('flutter-first-frame', () => {
+        hcaMarkStartup('first-frame');
         hcaWatchForUpdates();
         void hcaCheckForUpdate();
       }, {once: true});
