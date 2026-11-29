@@ -69,18 +69,18 @@
   <div id="loading" aria-label="正在准备工作台">
     <div class="hca-preview-header">
       <div class="hca-preview-brand"><img src="assets/assets/images/hca_logo.png" alt="">HCA Community</div>
-      <div class="hca-preview-search">⌕ &nbsp; 搜索</div>
+      <div class="hca-preview-search" data-hca-en="⌕   Search">⌕ &nbsp; 搜索</div>
       <div class="hca-preview-right">中文 &nbsp; EN</div>
     </div>
-    <div class="hca-preview-nav"><strong>工作台</strong><span>会员</span><span>会员福利</span><span>会费</span><span>活动</span><span>签到</span><span>报表</span><span>权限</span><span>活动结算</span></div>
+    <div class="hca-preview-nav"><strong data-hca-en="Workspace">工作台</strong><span data-hca-en="Members">会员</span><span data-hca-en="Benefits">会员福利</span><span data-hca-en="Dues">会费</span><span data-hca-en="Events">活动</span><span data-hca-en="Check-in">签到</span><span data-hca-en="Reports">报表</span><span data-hca-en="Access">权限</span><span data-hca-en="Settlement">活动结算</span></div>
     <main class="hca-preview-main">
       <div class="hca-preview-top">
         <div class="hca-preview-hero"><div class="hca-preview-kicker">HCA Community</div><h1 id="preview-heading">协会工作台</h1><div class="hca-preview-actions"><span class="hca-preview-action"></span><span class="hca-preview-action"></span></div></div>
-        <div class="hca-preview-today"><div class="hca-preview-kicker">今日活动</div><h2>活动与签到</h2><div class="hca-preview-line"></div><div class="hca-preview-line short"></div></div>
+        <div class="hca-preview-today"><div class="hca-preview-kicker" data-hca-en="Today's events">今日活动</div><h2 data-hca-en="Events & check-in">活动与签到</h2><div class="hca-preview-line"></div><div class="hca-preview-line short"></div></div>
       </div>
       <div class="hca-preview-grid">
-        <div class="hca-preview-panel"><h2>待处理</h2><div class="hca-preview-row"><div class="hca-preview-line"></div></div><div class="hca-preview-row"><div class="hca-preview-line short"></div></div><div class="hca-preview-row"><div class="hca-preview-line"></div></div></div>
-        <div class="hca-preview-panel"><h2>活动与签到</h2><div class="hca-preview-row"><div class="hca-preview-line"></div></div><div class="hca-preview-row"><div class="hca-preview-line short"></div></div><div class="hca-preview-row"><div class="hca-preview-line"></div></div></div>
+        <div class="hca-preview-panel"><h2 data-hca-en="To do">待处理</h2><div class="hca-preview-row"><div class="hca-preview-line"></div></div><div class="hca-preview-row"><div class="hca-preview-line short"></div></div><div class="hca-preview-row"><div class="hca-preview-line"></div></div></div>
+        <div class="hca-preview-panel"><h2 data-hca-en="Events & check-in">活动与签到</h2><div class="hca-preview-row"><div class="hca-preview-line"></div></div><div class="hca-preview-row"><div class="hca-preview-line short"></div></div><div class="hca-preview-row"><div class="hca-preview-line"></div></div></div>
       </div>
     </main>
     <div class="hca-preview-status" role="status" aria-live="polite" id="loading-message">正在准备工作台…</div>
@@ -97,6 +97,10 @@
     if (activeLanguage === 'en') {
       document.documentElement.lang = 'en-CA';
       document.title = 'HCA Community · Halifax Chinese Association';
+      document.getElementById('loading').setAttribute('aria-label', 'Opening workspace');
+      document.querySelectorAll('[data-hca-en]').forEach((element) => {
+        element.textContent = element.getAttribute('data-hca-en');
+      });
       document.getElementById('loading-message').textContent = 'Opening workspace…';
       document.getElementById('preview-heading').textContent = 'Community workspace';
     }
@@ -306,11 +310,14 @@ async function loadFlutterApp() {
     },
     onEntrypointLoaded: async (engineInitializer) => {
       const appRunner = await engineInitializer.initializeEngine();
+      // Wait for visible content before doing any network revalidation.
+      window.addEventListener('flutter-first-frame', () => {
+        hcaWatchForUpdates();
+        void hcaCheckForUpdate();
+      }, {once: true});
       await appRunner.runApp();
     },
   });
-  hcaWatchForUpdates();
-  void hcaCheckForUpdate();
 }
 
 void loadFlutterApp();

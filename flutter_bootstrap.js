@@ -198,11 +198,14 @@ async function loadFlutterApp() {
     },
     onEntrypointLoaded: async (engineInitializer) => {
       const appRunner = await engineInitializer.initializeEngine();
+      // Wait for visible content before doing any network revalidation.
+      window.addEventListener('flutter-first-frame', () => {
+        hcaWatchForUpdates();
+        void hcaCheckForUpdate();
+      }, {once: true});
       await appRunner.runApp();
     },
   });
-  hcaWatchForUpdates();
-  void hcaCheckForUpdate();
 }
 
 void loadFlutterApp();
