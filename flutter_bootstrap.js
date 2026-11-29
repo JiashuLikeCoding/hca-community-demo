@@ -37,28 +37,119 @@ if (!window._flutter) {
 _flutter.buildConfig = {"engineRevision":"035316565ad77281a75305515e4682e6c4c6f7ca","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
 
 
-async function loadFlutterApp() {
-  // Build metadata is generated alongside the compiled application.
-  let release = Date.now().toString(36);
-  const localPreview = ['localhost', '127.0.0.1'].includes(location.hostname);
+const hcaBuildPaths = _flutter.buildConfig.builds
+  .map((build) => build.mainJsPath)
+  .filter(Boolean);
+const hcaBuildPath = hcaBuildPaths[0] || 'main.dart.js';
+let hcaLoadedFingerprint;
+let hcaCheckingVersion = false;
+let hcaUpdateVisible = false;
+
+async function hcaRemoveLegacyServiceWorker() {
+  if (!('serviceWorker' in navigator)) return false;
   try {
-    const response = await fetch(new URL('version.json', document.baseURI), {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3000),
-    });
-    if (response.ok) {
-      const {version, build_number: buildNumber} = await response.json();
-      if (version && buildNumber) {
-        release = `${version}+${buildNumber}${localPreview ? `-${release}` : ''}`;
-      }
+    const scope = new URL('.', document.baseURI).href;
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    const legacy = registrations.filter((registration) =>
+      registration.scope === scope &&
+      (registration.active?.scriptURL || registration.waiting?.scriptURL || '')
+        .includes('flutter_service_worker.js'));
+    if (!legacy.length) return false;
+    await Promise.all(legacy.map((registration) => registration.unregister()));
+
+    // An existing page stays under its old worker until it navigates. The
+    // one-time query forces that navigation to fetch the current HTML too.
+    if (navigator.serviceWorker.controller?.scriptURL.includes('flutter_service_worker.js')) {
+      const url = new URL(location.href);
+      url.searchParams.set('hca_refresh', Date.now().toString());
+      location.replace(url.href);
+      return true;
     }
   } catch (_) {
-    // Use a fresh asset URL even when the version manifest is unavailable.
+    // Continue loading when service-worker APIs are unavailable or blocked.
   }
+  return false;
+}
 
+async function hcaReadBuildFingerprint() {
+  const url = new URL(hcaBuildPath, document.baseURI);
+  url.searchParams.set('hca_check', Date.now().toString());
+  try {
+    const response = await fetch(url, {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const etag = response.headers.get('etag');
+    const modified = response.headers.get('last-modified');
+    const length = response.headers.get('content-length');
+    return etag || (modified ? `${modified}:${length || ''}` : null);
+  } catch (_) {
+    return null;
+  }
+}
+
+function hcaShowUpdateNotice() {
+  if (hcaUpdateVisible) return;
+  hcaUpdateVisible = true;
+  const english = document.documentElement.lang.startsWith('en');
+  const notice = document.createElement('div');
+  notice.id = 'hca-update-notice';
+  notice.setAttribute('role', 'alert');
+  notice.style.cssText = 'position:fixed;z-index:2147483647;top:16px;left:50%;transform:translateX(-50%);width:min(540px,calc(100% - 32px));box-sizing:border-box;display:flex;align-items:center;gap:14px;padding:14px 16px;background:#19171e;color:white;border:1px solid #4e4a58;border-radius:16px;box-shadow:0 12px 34px #19171e40;font:14px -apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;';
+  const message = document.createElement('span');
+  message.style.cssText = 'flex:1;line-height:1.45;';
+  message.textContent = english
+    ? 'A new version is ready. Refresh to see the latest workspace.'
+    : '网页已有新版本，刷新后即可查看最新工作台。';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = english ? 'Refresh now' : '立即刷新';
+  button.style.cssText = 'flex:none;border:0;border-radius:10px;background:#f4f0ff;color:#211f31;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer;';
+  button.addEventListener('click', () => {
+    const url = new URL(location.href);
+    url.searchParams.set('hca_refresh', Date.now().toString());
+    location.replace(url.href);
+  });
+  notice.append(message, button);
+  document.body.append(notice);
+}
+
+async function hcaCheckForUpdate() {
+  if (hcaCheckingVersion || hcaUpdateVisible || !hcaLoadedFingerprint) return;
+  hcaCheckingVersion = true;
+  try {
+    const latest = await hcaReadBuildFingerprint();
+    if (latest && latest !== hcaLoadedFingerprint) hcaShowUpdateNotice();
+  } finally {
+    hcaCheckingVersion = false;
+  }
+}
+
+function hcaWatchForUpdates() {
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') void hcaCheckForUpdate();
+  }, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void hcaCheckForUpdate();
+  });
+  window.addEventListener('focus', () => void hcaCheckForUpdate());
+  window.addEventListener('pageshow', () => void hcaCheckForUpdate());
+}
+
+async function loadFlutterApp() {
+  if (await hcaRemoveLegacyServiceWorker()) return;
+  hcaLoadedFingerprint = await hcaReadBuildFingerprint();
+  const release = hcaLoadedFingerprint || Date.now().toString();
+
+  // Flutter's pubspec version does not change for every web build. Use the
+  // actual compiled entrypoint identity so a new build gets a new asset URL.
   for (const build of _flutter.buildConfig.builds) {
     if (build.mainJsPath) {
-      build.mainJsPath += '?' + new URLSearchParams({v: release});
+      const url = new URL(build.mainJsPath, document.baseURI);
+      url.searchParams.set('v', release);
+      build.mainJsPath = url.href;
     }
   }
 
@@ -75,6 +166,7 @@ async function loadFlutterApp() {
       await appRunner.runApp();
     },
   });
+  hcaWatchForUpdates();
 }
 
 void loadFlutterApp();
