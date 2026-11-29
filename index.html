@@ -33,12 +33,57 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HCA Community · 哈利法克斯华人协会</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    body { margin: 0; background: #f5f6f7; }
+    #loading { position: fixed; inset: 0; overflow: auto; background: #f5f6f7; color: #19171e; font: 14px -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+    .hca-preview-header { height: 62px; box-sizing: border-box; display: flex; align-items: center; gap: 22px; padding: 0 28px; background: #fbfbfc; border-bottom: 1px solid #e9e9ed; }
+    .hca-preview-brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; white-space: nowrap; }
+    .hca-preview-brand img { width: 30px; height: 30px; object-fit: contain; }
+    .hca-preview-search { width: 250px; height: 38px; border-radius: 22px; background: #f0f1f3; color: #777981; display: flex; align-items: center; padding: 0 17px; }
+    .hca-preview-right { margin-left: auto; color: #666973; white-space: nowrap; }
+    .hca-preview-nav { display: flex; gap: 25px; align-items: center; min-height: 52px; padding: 0 32px; background: #fbfbfc; border-bottom: 1px solid #e9e9ed; color: #666973; white-space: nowrap; overflow: hidden; }
+    .hca-preview-nav strong { color: #252432; background: #f0ecfa; border-radius: 20px; padding: 8px 13px; }
+    .hca-preview-main { max-width: 1340px; margin: 24px auto; padding: 0 28px; }
+    .hca-preview-top { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+    .hca-preview-hero, .hca-preview-today, .hca-preview-panel { border: 1px solid #e1e2e8; border-radius: 22px; box-shadow: 0 4px 15px #1b1b2c08; }
+    .hca-preview-hero { min-height: 178px; padding: 26px; box-sizing: border-box; background: linear-gradient(120deg, #f9f8ff, #e5e9fb); }
+    .hca-preview-kicker { color: #6a6e7a; font-size: 13px; }
+    .hca-preview-hero h1 { font-size: 31px; margin: 12px 0 20px; letter-spacing: -.04em; }
+    .hca-preview-actions { display: flex; gap: 10px; }
+    .hca-preview-action { display: inline-block; width: 106px; height: 38px; border-radius: 22px; background: #ffffffb8; border: 1px solid #e0e1e6; }
+    .hca-preview-today { padding: 26px; background: #f1edfc; }
+    .hca-preview-today h2 { font-size: 19px; margin: 12px 0 22px; }
+    .hca-preview-grid { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; margin-top: 16px; }
+    .hca-preview-panel { min-height: 280px; box-sizing: border-box; padding: 16px 18px; background: #fff; }
+    .hca-preview-panel h2 { margin: 0 0 14px; font-size: 20px; }
+    .hca-preview-line { height: 15px; border-radius: 8px; background: #e9eaf0; margin: 16px 0; width: 76%; animation: hca-preview-pulse 1.5s ease-in-out infinite alternate; }
+    .hca-preview-line.short { width: 43%; }
+    .hca-preview-row { height: 53px; border-top: 1px solid #ececf0; display: flex; align-items: center; }
+    .hca-preview-row .hca-preview-line { margin: 0; }
+    .hca-preview-status { position: absolute; right: 28px; bottom: 20px; border-radius: 20px; background: #ffffffed; border: 1px solid #e3e3e8; color: #737580; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 15px #1b1b2c0c; }
+    @keyframes hca-preview-pulse { to { opacity: .45; } }
+    @media (max-width: 760px) { .hca-preview-header { padding: 0 16px; } .hca-preview-search, .hca-preview-right { display: none; } .hca-preview-nav { padding: 0 14px; gap: 16px; font-size: 12px; } .hca-preview-main { padding: 0 14px; margin-top: 14px; } .hca-preview-top, .hca-preview-grid { grid-template-columns: 1fr; } .hca-preview-hero { min-height: 160px; } .hca-preview-today { display: none; } .hca-preview-status { right: 14px; bottom: 14px; } }
+  </style>
 </head>
-<body style="margin:0;background:#F5F6F7;">
-  <div id="loading" role="status" aria-live="polite" style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;color:#505258;font:15px -apple-system,BlinkMacSystemFont,system-ui,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;">
-    <img src="assets/assets/images/hca_logo.png" width="60" height="60" alt="" style="margin:0 auto 16px;">
-    <strong style="color:#19171E;font-size:18px;font-weight:600;">HCA Community</strong>
-    <p id="loading-message">正在加载…</p>
+<body>
+  <div id="loading" aria-label="正在准备工作台">
+    <div class="hca-preview-header">
+      <div class="hca-preview-brand"><img src="assets/assets/images/hca_logo.png" alt="">HCA Community</div>
+      <div class="hca-preview-search">⌕ &nbsp; 搜索</div>
+      <div class="hca-preview-right">中文 &nbsp; EN</div>
+    </div>
+    <div class="hca-preview-nav"><strong>工作台</strong><span>会员</span><span>会员福利</span><span>会费</span><span>活动</span><span>签到</span><span>报表</span><span>权限</span><span>活动结算</span></div>
+    <main class="hca-preview-main">
+      <div class="hca-preview-top">
+        <div class="hca-preview-hero"><div class="hca-preview-kicker">HCA Community</div><h1 id="preview-heading">协会工作台</h1><div class="hca-preview-actions"><span class="hca-preview-action"></span><span class="hca-preview-action"></span></div></div>
+        <div class="hca-preview-today"><div class="hca-preview-kicker">今日活动</div><h2>活动与签到</h2><div class="hca-preview-line"></div><div class="hca-preview-line short"></div></div>
+      </div>
+      <div class="hca-preview-grid">
+        <div class="hca-preview-panel"><h2>待处理</h2><div class="hca-preview-row"><div class="hca-preview-line"></div></div><div class="hca-preview-row"><div class="hca-preview-line short"></div></div><div class="hca-preview-row"><div class="hca-preview-line"></div></div></div>
+        <div class="hca-preview-panel"><h2>活动与签到</h2><div class="hca-preview-row"><div class="hca-preview-line"></div></div><div class="hca-preview-row"><div class="hca-preview-line short"></div></div><div class="hca-preview-row"><div class="hca-preview-line"></div></div></div>
+      </div>
+    </main>
+    <div class="hca-preview-status" role="status" aria-live="polite" id="loading-message">正在准备工作台…</div>
   </div>
   <script>
     const language = new URLSearchParams(window.location.search).get('lang');
@@ -52,7 +97,8 @@
     if (activeLanguage === 'en') {
       document.documentElement.lang = 'en-CA';
       document.title = 'HCA Community · Halifax Chinese Association';
-      document.getElementById('loading-message').textContent = 'Loading…';
+      document.getElementById('loading-message').textContent = 'Opening workspace…';
+      document.getElementById('preview-heading').textContent = 'Community workspace';
     }
     window.addEventListener('flutter-first-frame', function () {
       document.getElementById('loading')?.remove();
@@ -200,7 +246,27 @@ async function hcaCheckForUpdate() {
   hcaCheckingVersion = true;
   try {
     const latest = await hcaReadBuildFingerprint();
-    if (latest && latest !== hcaLoadedFingerprint) hcaShowUpdateNotice();
+    if (!latest) return;
+    if (hcaLoadedFingerprint === 'unverified') {
+      // The first visit has no known build to compare with. The script was
+      // fetched from this page's URL, so remember its identity for next time.
+      hcaLoadedFingerprint = latest;
+      hcaSaveFingerprint(latest);
+      return;
+    }
+    if (latest !== hcaLoadedFingerprint) {
+      // Prepare the changed icon subset before offering a refresh. Neither
+      // this request nor the version check delays the first workspace frame.
+      try {
+        await fetch(new URL('assets/fonts/MaterialIcons-Regular.otf', document.baseURI), {
+          cache: 'reload',
+        });
+      } catch (_) {
+        // The new page can still retry the icon request when it opens.
+      }
+      hcaSaveFingerprint(latest);
+      hcaShowUpdateNotice();
+    }
   } finally {
     hcaCheckingVersion = false;
   }
@@ -219,20 +285,16 @@ function hcaWatchForUpdates() {
 
 async function loadFlutterApp() {
   if (await hcaRemoveLegacyServiceWorker()) return;
-  const previousFingerprint = hcaStoredFingerprint();
-  const latestFingerprint = await hcaReadBuildFingerprint();
-  // A failed version check must not create a new script URL on every visit.
-  // Reuse the last verified build so the browser can use its cached bundle.
-  hcaLoadedFingerprint = latestFingerprint || previousFingerprint || 'unverified';
-  if (latestFingerprint) hcaSaveFingerprint(latestFingerprint);
-  const release = hcaLoadedFingerprint;
+  // Start the app immediately. A network HEAD request can take several
+  // seconds on Pages and must not block the first workspace frame.
+  hcaLoadedFingerprint = hcaStoredFingerprint() || 'unverified';
 
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
   for (const build of _flutter.buildConfig.builds) {
     if (build.mainJsPath) {
       const url = new URL(build.mainJsPath, document.baseURI);
-      url.searchParams.set('v', release);
+      url.searchParams.set('v', hcaLoadedFingerprint);
       build.mainJsPath = url.href;
     }
   }
@@ -242,17 +304,12 @@ async function loadFlutterApp() {
       canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).toString(),
     },
     onEntrypointLoaded: async (engineInitializer) => {
-      // Refresh the icon subset only when the compiled app actually changes.
-      if (latestFingerprint && latestFingerprint !== previousFingerprint) {
-        await fetch(new URL('assets/fonts/MaterialIcons-Regular.otf', document.baseURI), {
-          cache: 'reload',
-        });
-      }
       const appRunner = await engineInitializer.initializeEngine();
       await appRunner.runApp();
     },
   });
   hcaWatchForUpdates();
+  void hcaCheckForUpdate();
 }
 
 void loadFlutterApp();

@@ -138,7 +138,27 @@ async function hcaCheckForUpdate() {
   hcaCheckingVersion = true;
   try {
     const latest = await hcaReadBuildFingerprint();
-    if (latest && latest !== hcaLoadedFingerprint) hcaShowUpdateNotice();
+    if (!latest) return;
+    if (hcaLoadedFingerprint === 'unverified') {
+      // The first visit has no known build to compare with. The script was
+      // fetched from this page's URL, so remember its identity for next time.
+      hcaLoadedFingerprint = latest;
+      hcaSaveFingerprint(latest);
+      return;
+    }
+    if (latest !== hcaLoadedFingerprint) {
+      // Prepare the changed icon subset before offering a refresh. Neither
+      // this request nor the version check delays the first workspace frame.
+      try {
+        await fetch(new URL('assets/fonts/MaterialIcons-Regular.otf', document.baseURI), {
+          cache: 'reload',
+        });
+      } catch (_) {
+        // The new page can still retry the icon request when it opens.
+      }
+      hcaSaveFingerprint(latest);
+      hcaShowUpdateNotice();
+    }
   } finally {
     hcaCheckingVersion = false;
   }
@@ -157,20 +177,16 @@ function hcaWatchForUpdates() {
 
 async function loadFlutterApp() {
   if (await hcaRemoveLegacyServiceWorker()) return;
-  const previousFingerprint = hcaStoredFingerprint();
-  const latestFingerprint = await hcaReadBuildFingerprint();
-  // A failed version check must not create a new script URL on every visit.
-  // Reuse the last verified build so the browser can use its cached bundle.
-  hcaLoadedFingerprint = latestFingerprint || previousFingerprint || 'unverified';
-  if (latestFingerprint) hcaSaveFingerprint(latestFingerprint);
-  const release = hcaLoadedFingerprint;
+  // Start the app immediately. A network HEAD request can take several
+  // seconds on Pages and must not block the first workspace frame.
+  hcaLoadedFingerprint = hcaStoredFingerprint() || 'unverified';
 
   // Flutter's pubspec version does not change for every web build. Use the
   // actual compiled entrypoint identity so a new build gets a new asset URL.
   for (const build of _flutter.buildConfig.builds) {
     if (build.mainJsPath) {
       const url = new URL(build.mainJsPath, document.baseURI);
-      url.searchParams.set('v', release);
+      url.searchParams.set('v', hcaLoadedFingerprint);
       build.mainJsPath = url.href;
     }
   }
@@ -180,17 +196,12 @@ async function loadFlutterApp() {
       canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).toString(),
     },
     onEntrypointLoaded: async (engineInitializer) => {
-      // Refresh the icon subset only when the compiled app actually changes.
-      if (latestFingerprint && latestFingerprint !== previousFingerprint) {
-        await fetch(new URL('assets/fonts/MaterialIcons-Regular.otf', document.baseURI), {
-          cache: 'reload',
-        });
-      }
       const appRunner = await engineInitializer.initializeEngine();
       await appRunner.runApp();
     },
   });
   hcaWatchForUpdates();
+  void hcaCheckForUpdate();
 }
 
 void loadFlutterApp();
