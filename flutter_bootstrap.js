@@ -42,6 +42,8 @@ const hcaBuildPaths = _flutter.buildConfig.builds
   .filter(Boolean);
 const hcaBuildPath = hcaBuildPaths[0] || 'main.dart.js';
 const hcaFingerprintKey = 'hca.web.build-fingerprint';
+const hcaUseParallelAssets = location.hostname === 'jiashulikecoding.github.io' &&
+  !new URL(location.href).searchParams.has('hca_original');
 let hcaLoadedFingerprint;
 let hcaCheckingVersion = false;
 let hcaUpdateVisible = false;
@@ -175,6 +177,55 @@ function hcaWatchForUpdates() {
   window.addEventListener('pageshow', () => void hcaCheckForUpdate());
 }
 
+async function hcaPrepareParallelWasm() {
+  if (!hcaUseParallelAssets || typeof DecompressionStream !== 'function' ||
+      !crypto?.subtle) return;
+  const wasmBuild = _flutter.buildConfig.builds.find((build) => build.mainWasmPath);
+  if (!wasmBuild) return;
+  try {
+    const manifestResponse = await fetch(new URL('wasm_chunks.json', document.baseURI), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!manifestResponse.ok) return;
+    const manifest = await manifestResponse.json();
+    if (!Array.isArray(manifest.chunks) || manifest.chunks.length !== 8 ||
+        !Number.isSafeInteger(manifest.size) || manifest.size < 1 ||
+        !/^[0-9a-f]{64}$/.test(manifest.sha256) ||
+        !manifest.chunks.every((name) => /^main\.dart\.[0-9a-f]{12}\.[0-9]{2}\.wasm\.gz$/.test(name))) return;
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 60000);
+    let parts;
+    try {
+      parts = await Promise.all(manifest.chunks.map(async (name) => {
+        const response = await fetch(new URL(name, document.baseURI), {
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) throw new Error(`Wasm chunk ${name} was unavailable`);
+        const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      }));
+    } finally {
+      window.clearTimeout(timeout);
+    }
+    if (parts.reduce((sum, part) => sum + part.length, 0) !== manifest.size) return;
+    const wasm = new Uint8Array(manifest.size);
+    let offset = 0;
+    for (const part of parts) {
+      wasm.set(part, offset);
+      offset += part.length;
+    }
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', wasm))]
+      .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (hash !== manifest.sha256) return;
+    wasmBuild.mainWasmPath = URL.createObjectURL(
+      new Blob([wasm], {type: 'application/wasm'}));
+  } catch (error) {
+    console.warn('HCA parallel Wasm download failed; using the original file', error);
+  }
+}
+
 async function loadFlutterApp() {
   if (await hcaRemoveLegacyServiceWorker()) return;
   // Start the app immediately. A network HEAD request can take several
@@ -192,9 +243,20 @@ async function loadFlutterApp() {
     }
   }
 
+  const officialCanvasKit = `https://www.gstatic.com/flutter-canvaskit/${_flutter.buildConfig.engineRevision}/`;
+  if (hcaUseParallelAssets) {
+    // The renderer can download while the app's Wasm chunks download.
+    void fetch(new URL('skwasm.wasm', officialCanvasKit))
+      .then((response) => response.ok ? response.arrayBuffer() : null)
+      .catch(() => null);
+  }
+  await hcaPrepareParallelWasm();
+
   await _flutter.loader.load({
     config: {
-      canvasKitBaseUrl: new URL('canvaskit/', document.baseURI).toString(),
+      canvasKitBaseUrl: hcaUseParallelAssets
+        ? officialCanvasKit
+        : new URL('canvaskit/', document.baseURI).toString(),
     },
     onEntrypointLoaded: async (engineInitializer) => {
       const appRunner = await engineInitializer.initializeEngine();
